@@ -1,0 +1,12 @@
+# Owners are requested for review on any PR touching matching paths.
+*                                @IgnatG
+
+# The build and publish path, and what decides which dependencies install.
+/.github/workflows/              @IgnatG
+/.github/zizmor.yml              @IgnatG
+/.github/CODEOWNERS              @IgnatG
+/Cargo.toml                      @IgnatG
+/Cargo.lock                      @IgnatG
+/rust-toolchain.toml             @IgnatG
+/scripts/                        @IgnatG
+/npm/package.json                @IgnatG
