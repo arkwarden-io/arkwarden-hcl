@@ -53,6 +53,45 @@ jobs:
       - run: npm pack --dry-run
         working-directory: npm
 
+  # Differential test against HashiCorp's own parser (oracle/) over the Terraform in
+  # the public ArkWarden repositories. Their main branches move, so a new fixture that
+  # this parser reads differently from Terraform fails here.
+  differential:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkwarden-io/arkwarden-refactor
+          path: corpus/refactor
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkwarden-io/arkwarden-import
+          path: corpus/import
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkwarden-io/arkwarden-runbooks
+          path: corpus/runbooks
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkwarden-io/arkwarden-diagram
+          path: corpus/diagram
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: oracle/go.mod
+          cache: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: scripts/differential.sh corpus/refactor corpus/import corpus/runbooks corpus/diagram
+
   # Every third-party `uses:` must be a full commit SHA whose `# vX.Y.Z` comment
   # names the tag it carries. Check-only: it never commits.
   pinact:

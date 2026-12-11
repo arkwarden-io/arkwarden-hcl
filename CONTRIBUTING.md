@@ -37,6 +37,9 @@ cargo test
 scripts/build-npm.sh && (cd npm && npm test)
 ```
 
+A parsing change should also keep `scripts/differential.sh` clean over real Terraform (it needs Go
+and jq): it compares this parser with HashiCorp's own, file by file.
+
 Use a [Conventional Commits](https://www.conventionalcommits.org) title, for example
 `fix(parse): keep the range of a block whose closing brace ends the file`.
 
