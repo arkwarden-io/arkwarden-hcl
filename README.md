@@ -9,8 +9,9 @@ Terraform does. This crate wraps [`hcl-edit`](https://crates.io/crates/hcl-edit)
 HCL native syntax specification, and returns plain data: blocks, their labels, attributes and the
 source text of each expression, each with a range.
 
-> **Status: early (0.0.0), not yet published.** The parser and its JavaScript package work. The
-> differential test against HashiCorp's own parser comes next, then Refactor and Diagram move onto it.
+> **Status: early (0.0.0), not yet published.** The parser and its JavaScript package work, and
+> they read every Terraform file in the public ArkWarden repositories exactly as Terraform does (see
+> below). Refactor and Diagram move onto it next.
 
 ## Use from JavaScript
 
@@ -44,6 +45,14 @@ for block in &doc.blocks {
     println!("{} {:?} at line {}", block.kind, block.labels, block.range.start.line);
 }
 ```
+
+## Checked against Terraform's parser
+
+`oracle/` is a small Go program that parses with [`hashicorp/hcl`](https://github.com/hashicorp/hcl),
+the parser Terraform itself uses. `scripts/differential.sh DIR...` parses every `.tf` file under the
+given directories with both and fails on any difference in block types, labels, attribute names or
+the byte range of any of them, and on any file only one of them rejects. CI runs it over the
+Terraform in ArkWarden Refactor, Import, Runbooks and Diagram (over 1,000 files).
 
 ## Building
 
