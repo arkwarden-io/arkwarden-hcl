@@ -1,0 +1,27 @@
+{
+  "name": "@arkwarden/hcl",
+  "version": "0.0.0",
+  "description": "HCL parser for ArkWarden: Terraform blocks and attributes with exact source positions, compiled from Rust to WebAssembly.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arkwarden-io/arkwarden-hcl.git",
+    "directory": "npm"
+  },
+  "type": "commonjs",
+  "main": "./dist/arkwarden_hcl.js",
+  "types": "./dist/arkwarden_hcl.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/arkwarden_hcl.d.ts",
+      "default": "./dist/arkwarden_hcl.js"
+    }
+  },
+  "files": ["dist"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}
