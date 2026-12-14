@@ -37,6 +37,11 @@ Every range has `start` and `end` positions. A position gives:
 Expressions are returned as written and are never evaluated. Invalid HCL throws an `Error` with
 `line`, `column` and `reason`. The types are in [`npm/index.d.ts`](npm/index.d.ts).
 
+A leading UTF-8 byte order mark is accepted, as in Terraform: it counts towards `offset` and `byte`
+but not towards `column`. One known difference remains: the parser underneath rejects blocks or
+expressions nested more than 64 levels deep, which Terraform's parser accepts. Such a file throws a
+normal parse error.
+
 ## Use from Rust
 
 ```rust
@@ -52,7 +57,8 @@ for block in &doc.blocks {
 the parser Terraform itself uses. `scripts/differential.sh DIR...` parses every `.tf` file under the
 given directories with both and fails on any difference in block types, labels, attribute names or
 the byte range of any of them, and on any file only one of them rejects. CI runs it over the
-Terraform in ArkWarden Refactor, Import, Runbooks and Diagram (over 1,000 files).
+Terraform in ArkWarden Refactor, Import, Runbooks and Diagram (over 1,000 files) and over the
+hand-written cases in `tests/fixtures/`, such as a file with a byte order mark.
 
 ## Building
 

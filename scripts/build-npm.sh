@@ -10,3 +10,5 @@ rm -rf npm/dist
 wasm-bindgen --target nodejs --no-typescript --remove-name-section --remove-producers-section --out-dir npm/dist --out-name arkwarden_hcl \
   target/wasm32-unknown-unknown/release/arkwarden_hcl.wasm
 cp npm/index.d.ts npm/dist/arkwarden_hcl.d.ts
+# npm only packs a LICENSE that sits in the package root.
+cp LICENSE npm/LICENSE

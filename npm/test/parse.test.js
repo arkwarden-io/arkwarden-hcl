@@ -29,3 +29,20 @@ test("throws with a location on invalid HCL", () => {
     (err) => err instanceof Error && typeof err.line === "number" && err.line >= 2 && err.reason.length > 0,
   );
 });
+
+test("accepts a byte order mark, as Terraform does, and slices from it", () => {
+  const source = '﻿variable "a" {\n  default = 1\n}\n';
+  const doc = parse(source);
+  const block = doc.blocks[0];
+  assert.equal(block.range.start.column, 1);
+  assert.equal(block.range.start.offset, 1);
+  assert.equal(source.slice(block.range.start.offset, block.range.end.offset), 'variable "a" {\n  default = 1\n}');
+});
+
+test("rejects nesting deeper than 64 with a located error, not a trap", () => {
+  const source = "a {\n".repeat(100) + "}\n".repeat(100);
+  assert.throws(
+    () => parse(source),
+    (err) => err instanceof Error && typeof err.line === "number" && !/unreachable/.test(err.message),
+  );
+});

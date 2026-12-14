@@ -98,8 +98,22 @@ impl std::fmt::Display for ParseError {
 impl std::error::Error for ParseError {}
 
 /// Parses one HCL file.
+///
+/// A leading UTF-8 byte order mark is accepted, as Terraform accepts it: it counts
+/// towards `offset` and `byte` but not towards `column`, so the first token is still
+/// at column 1. Limits of the underlying parser: blocks and expressions nested more
+/// than 64 deep are rejected, which Terraform's own parser accepts.
 pub fn parse(source: &str) -> Result<Document, ParseError> {
-    let body = hcl_edit::parser::parse_body(source).map_err(|err| {
+    if u32::try_from(source.len()).is_err() {
+        return Err(ParseError {
+            message: "source larger than 4 GiB".to_owned(),
+            line: 1,
+            column: 1,
+        });
+    }
+    let text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let bom = source.len() - text.len();
+    let body = hcl_edit::parser::parse_body(text).map_err(|err| {
         let location = err.location();
         ParseError {
             message: err.message().to_owned(),
@@ -107,70 +121,81 @@ pub fn parse(source: &str) -> Result<Document, ParseError> {
             column: to_u32(location.column()),
         }
     })?;
-    let index = LineIndex::new(source);
-    let (attributes, blocks) = convert_body(&body, source, &index);
+    let index = LineIndex::new(source, bom);
+    let (attributes, blocks) = convert_body(&body, text, &index)?;
     Ok(Document { attributes, blocks })
 }
 
-fn convert_body(body: &Body, source: &str, index: &LineIndex) -> (Vec<Attribute>, Vec<Block>) {
+fn convert_body(
+    body: &Body,
+    text: &str,
+    index: &LineIndex,
+) -> Result<(Vec<Attribute>, Vec<Block>), ParseError> {
     let mut attributes = Vec::new();
     let mut blocks = Vec::new();
     for structure in body.iter() {
         match structure {
             Structure::Attribute(attr) => {
-                let name_span = span_of(&attr.key, "attribute name");
-                let value_span = span_of(&attr.value, "attribute value");
+                let name_span = span_of(&attr.key, "attribute name")?;
+                let value_span = span_of(&attr.value, "attribute value")?;
                 attributes.push(Attribute {
                     name: attr.key.as_str().to_owned(),
-                    expression: source[value_span.clone()].to_owned(),
+                    expression: text[value_span.clone()].to_owned(),
                     range: index.range(name_span.start..value_span.end),
                     name_range: index.range(name_span),
                     expression_range: index.range(value_span),
                 });
             }
             Structure::Block(block) => {
-                let type_span = span_of(&block.ident, "block type");
-                let block_span = span_of(block, "block");
-                let (attrs, nested) = convert_body(&block.body, source, index);
+                let type_span = span_of(&block.ident, "block type")?;
+                let block_span = span_of(block, "block")?;
+                let (attrs, nested) = convert_body(&block.body, text, index)?;
+                let mut label_ranges = Vec::new();
+                for label in &block.labels {
+                    label_ranges.push(index.range(label_span(label)?));
+                }
                 blocks.push(Block {
                     kind: block.ident.as_str().to_owned(),
                     labels: block.labels.iter().map(|l| l.as_str().to_owned()).collect(),
                     range: index.range(type_span.start..block_span.end),
                     type_range: index.range(type_span),
-                    label_ranges: block
-                        .labels
-                        .iter()
-                        .map(|l| index.range(label_span(l)))
-                        .collect(),
+                    label_ranges,
                     attributes: attrs,
                     blocks: nested,
                 });
             }
         }
     }
-    (attributes, blocks)
+    Ok((attributes, blocks))
 }
 
-fn label_span(label: &BlockLabel) -> std::ops::Range<usize> {
+fn label_span(label: &BlockLabel) -> Result<std::ops::Range<usize>, ParseError> {
     match label {
         BlockLabel::Ident(ident) => span_of(ident, "block label"),
         BlockLabel::String(string) => span_of(string, "block label"),
     }
 }
 
-// hcl-edit sets a span on every node it parses; only nodes built in code lack one,
-// and this crate never builds any.
-fn span_of(node: &impl Span, what: &str) -> std::ops::Range<usize> {
-    node.span()
-        .unwrap_or_else(|| panic!("hcl-edit returned a parsed {what} without a span"))
+// hcl-edge sets a span on every node it parses; only nodes built in code lack one,
+// and this crate never builds any. If that ever changed, a WebAssembly caller would
+// get a trap instead of an error, so report it as a parse error rather than panic.
+fn span_of(node: &impl Span, what: &str) -> Result<std::ops::Range<usize>, ParseError> {
+    node.span().ok_or_else(|| ParseError {
+        message: format!("the parser returned a {what} without a position"),
+        line: 1,
+        column: 1,
+    })
 }
 
+// `parse` refuses sources over u32::MAX bytes, so every offset fits.
 fn to_u32(n: usize) -> u32 {
-    u32::try_from(n).expect("source larger than 4 GiB")
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// Maps UTF-8 byte offsets to lines and UTF-16 offsets.
 struct LineIndex {
+    /// Bytes of byte order mark before the text the parser saw.
+    bom: usize,
     /// UTF-16 offset of each byte offset that starts a character, and of the end.
     utf16_at_byte: Vec<u32>,
     /// Byte offset of the start of each line.
@@ -178,9 +203,10 @@ struct LineIndex {
 }
 
 impl LineIndex {
-    fn new(source: &str) -> Self {
+    fn new(source: &str, bom: usize) -> Self {
         let mut utf16_at_byte = vec![0; source.len() + 1];
-        let mut line_starts = vec![0];
+        // The byte order mark takes no column, as in Terraform's parser.
+        let mut line_starts = vec![bom];
         let mut utf16 = 0u32;
         for (byte, ch) in source.char_indices() {
             utf16_at_byte[byte] = utf16;
@@ -191,12 +217,14 @@ impl LineIndex {
         }
         utf16_at_byte[source.len()] = utf16;
         Self {
+            bom,
             utf16_at_byte,
             line_starts,
         }
     }
 
     fn position(&self, byte: usize) -> Position {
+        let byte = byte + self.bom;
         let line = self.line_starts.partition_point(|&start| start <= byte) - 1;
         let offset = self.utf16_at_byte[byte];
         let line_offset = self.utf16_at_byte[self.line_starts[line]];

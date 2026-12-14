@@ -139,3 +139,66 @@ fn serialises_with_type_key() {
     let json = serde_json::to_value(&doc).unwrap();
     assert_eq!(json["blocks"][0]["type"], "terraform");
 }
+
+#[test]
+fn a_byte_order_mark_is_accepted_and_takes_no_column() {
+    let source = "\u{feff}variable \"a\" {\n  default = 1\n}\n";
+    let doc = parse(source).unwrap();
+    let block = &doc.blocks[0];
+    assert_eq!(block.kind, "variable");
+    // Terraform's parser reports the block at line 1, column 1, byte 3.
+    assert_eq!(block.range.start.line, 1);
+    assert_eq!(block.range.start.column, 1);
+    assert_eq!(block.range.start.byte, 3);
+    // `offset` counts the mark as one UTF-16 unit, so slicing the source still works.
+    assert_eq!(block.range.start.offset, 1);
+    assert_eq!(
+        slice(source, block.range.start.offset, block.range.end.offset),
+        "variable \"a\" {\n  default = 1\n}"
+    );
+    let attr = &block.attributes[0];
+    assert_eq!(attr.expression, "1");
+    assert_eq!(
+        &source[attr.expression_range.start.byte as usize..attr.expression_range.end.byte as usize],
+        "1"
+    );
+    assert_eq!(attr.name_range.start.line, 2);
+    assert_eq!(attr.name_range.start.column, 3);
+}
+
+#[test]
+fn a_mark_that_is_not_first_is_an_error() {
+    assert!(parse("a = 1\n\u{feff}b = 2\n").is_err());
+}
+
+#[test]
+fn nesting_deeper_than_64_is_an_error_not_a_crash() {
+    // The parser underneath stops at 64 levels; Terraform's own parser does not.
+    // Pin the behaviour: an error with a location, never a panic or a stack overflow.
+    let depth = 100;
+    let mut source = String::new();
+    for _ in 0..depth {
+        source.push_str("a {\n");
+    }
+    for _ in 0..depth {
+        source.push_str("}\n");
+    }
+    let err = parse(&source).unwrap_err();
+    assert!(err.line >= 1 && !err.message.is_empty(), "{err}");
+
+    let mut expr = String::from("x = ");
+    expr.push_str(&"(".repeat(depth));
+    expr.push('1');
+    expr.push_str(&")".repeat(depth));
+    assert!(parse(&expr).is_err());
+
+    // A realistic depth is fine.
+    let mut shallow = String::new();
+    for _ in 0..20 {
+        shallow.push_str("a {\n");
+    }
+    for _ in 0..20 {
+        shallow.push_str("}\n");
+    }
+    assert!(parse(&shallow).is_ok());
+}
