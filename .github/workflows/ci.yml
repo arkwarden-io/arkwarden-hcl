@@ -90,7 +90,7 @@ jobs:
           go-version-file: oracle/go.mod
           cache: false
       - run: rustup show active-toolchain || rustup toolchain install
-      - run: scripts/differential.sh corpus/refactor corpus/import corpus/runbooks corpus/diagram
+      - run: scripts/differential.sh tests/fixtures corpus/refactor corpus/import corpus/runbooks corpus/diagram
 
   # Every third-party `uses:` must be a full commit SHA whose `# vX.Y.Z` comment
   # names the tag it carries. Check-only: it never commits.
