@@ -1,12 +1,25 @@
 {
   "name": "@arkwarden/hcl-parser",
   "version": "0.1.0",
-  "description": "HCL parser for ArkWarden: Terraform blocks and attributes with exact source positions, compiled from Rust to WebAssembly.",
+  "description": "Reads Terraform and OpenTofu files and returns every block and attribute with its exact source position. Rust compiled to WebAssembly.",
+  "keywords": [
+    "hcl",
+    "terraform",
+    "opentofu",
+    "parser",
+    "source-map",
+    "webassembly",
+    "wasm"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/arkwarden-io/arkwarden-hcl-parser.git",
     "directory": "npm"
+  },
+  "homepage": "https://github.com/arkwarden-io/arkwarden-hcl-parser#readme",
+  "bugs": {
+    "url": "https://github.com/arkwarden-io/arkwarden-hcl-parser/issues"
   },
   "type": "commonjs",
   "main": "./dist/arkwarden_hcl_parser.js",

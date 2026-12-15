@@ -1,0 +1,65 @@
+# Dependency updates, the same pattern as the other public repositories.
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    # wasm-bindgen must match the wasm-bindgen-cli version installed in ci.yml and
+    # release.yml, so it is bumped by hand together with both.
+    ignore:
+      - dependency-name: wasm-bindgen
+    # `build(deps): …`, a type pr-title.yml accepts.
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    # Supply-chain quarantine: a fresh release is the window in which a hijacked
+    # version is still undetected.
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 14
+      semver-patch-days: 7
+    groups:
+      cargo-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The Go program that runs Terraform's own parser for the differential test.
+  - package-ecosystem: gomod
+    directory: /oracle
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    cooldown:
+      default-days: 7
+    groups:
+      oracle:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    # Actions are pinned to commit SHAs, so a bump rewrites the pin: the path a
+    # hijacked action release would ride in on.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]

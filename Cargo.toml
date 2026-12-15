@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
-description = "HCL parser for ArkWarden: Terraform blocks and attributes with exact source positions, for Rust and (via WASM) JavaScript."
+description = "Reads Terraform and OpenTofu files and returns every block and attribute with its exact source position, for Rust and (via WebAssembly) JavaScript."
 repository = "https://github.com/arkwarden-io/arkwarden-hcl-parser"
 publish = false
 
