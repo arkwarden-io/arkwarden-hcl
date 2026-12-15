@@ -1,4 +1,4 @@
-# Contributing to ArkWarden HCL
+# Contributing to ArkWarden HCL Parser
 
 By participating in this project you agree to abide by the [Code of Conduct](CODE_OF_CONDUCT.md).
 

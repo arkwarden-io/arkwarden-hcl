@@ -1,18 +1,28 @@
 # ArkWarden HCL Parser
 
-**An HCL parser for Terraform and OpenTofu files that returns every block and attribute with its
-exact position in the source. It is written in Rust and compiled to WebAssembly for JavaScript.**
+[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
+[![CI](https://github.com/arkwarden-io/arkwarden-hcl-parser/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/arkwarden-io/arkwarden-hcl-parser/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@arkwarden/hcl-parser.svg)](https://www.npmjs.com/package/@arkwarden/hcl-parser)
 
-ArkWarden Refactor and ArkWarden Diagram read Terraform to find problems and to draw it. A finding
-is only useful if it points at the right line, so both need a parser that reads a file the way
-Terraform does. This crate wraps [`hcl-edit`](https://crates.io/crates/hcl-edit), which follows the
-HCL native syntax specification, and returns plain data: blocks, their labels, attributes and the
-source text of each expression, each with a range.
+**Reads Terraform and OpenTofu files and returns every block and attribute with its exact position
+in the source.** Written in Rust, compiled to WebAssembly, and published to npm as
+`@arkwarden/hcl-parser`.
 
-> **Status: early (below 1.0).** The parser and its JavaScript package work, and they read every
-> Terraform file in the public ArkWarden repositories exactly as Terraform does (see below).
-> Refactor and Diagram move onto it next. Releases are published to npm as `@arkwarden/hcl-parser`,
-> with provenance; the Rust crate is not published to crates.io.
+A tool that reports a problem in Terraform, or draws it, is only useful if it points at the right
+line. This parser reads a file the way Terraform does and returns plain data: blocks, their labels,
+attributes and the source text of each expression, each with its range. It never evaluates
+anything. It wraps [`hcl-edit`](https://crates.io/crates/hcl-edit), which follows the HCL native
+syntax specification, and every change is checked against Terraform's own parser (below).
+
+## Install
+
+```sh
+npm install @arkwarden/hcl-parser
+```
+
+It runs on Node.js 20 or later and has no dependencies. Each release on npm carries a provenance
+statement that links it to the commit and workflow that built it. Versions are below 1.0: pin the
+version you test with.
 
 ## Use from JavaScript
 
@@ -45,6 +55,13 @@ normal parse error.
 
 ## Use from Rust
 
+The crate is not on crates.io. Depend on a release tag:
+
+```toml
+[dependencies]
+arkwarden-hcl-parser = { git = "https://github.com/arkwarden-io/arkwarden-hcl-parser", tag = "v0.1.0" }
+```
+
 ```rust
 let doc = arkwarden_hcl_parser::parse(source)?;
 for block in &doc.blocks {
@@ -69,3 +86,7 @@ its Node.js glue into `npm/dist`. The module is about 280 KB.
 ## Licence
 
 [Apache-2.0](LICENSE). `hcl-edit` is MIT or Apache-2.0.
+
+## Trade marks
+
+ArkWarden™ is a trade mark of ArkWarden Ltd. Terraform is a trademark of HashiCorp, Inc. OpenTofu is a trademark of The Linux Foundation. Other names are trademarks of their owners. ArkWarden is not affiliated with, endorsed by or sponsored by any of them; their names are used only to say what the software works with.
