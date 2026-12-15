@@ -1,11 +1,11 @@
 [package]
-name = "arkwarden-hcl"
+name = "arkwarden-hcl-parser"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 description = "HCL parser for ArkWarden: Terraform blocks and attributes with exact source positions, for Rust and (via WASM) JavaScript."
-repository = "https://github.com/arkwarden-io/arkwarden-hcl"
+repository = "https://github.com/arkwarden-io/arkwarden-hcl-parser"
 publish = false
 
 [lib]

@@ -1,4 +1,4 @@
-# ArkWarden HCL
+# ArkWarden HCL Parser
 
 **An HCL parser for Terraform and OpenTofu files that returns every block and attribute with its
 exact position in the source. It is written in Rust and compiled to WebAssembly for JavaScript.**
@@ -9,14 +9,15 @@ Terraform does. This crate wraps [`hcl-edit`](https://crates.io/crates/hcl-edit)
 HCL native syntax specification, and returns plain data: blocks, their labels, attributes and the
 source text of each expression, each with a range.
 
-> **Status: early (0.0.0), not yet published.** The parser and its JavaScript package work, and
-> they read every Terraform file in the public ArkWarden repositories exactly as Terraform does (see
-> below). Refactor and Diagram move onto it next.
+> **Status: early (below 1.0).** The parser and its JavaScript package work, and they read every
+> Terraform file in the public ArkWarden repositories exactly as Terraform does (see below).
+> Refactor and Diagram move onto it next. Releases are published to npm as `@arkwarden/hcl-parser`,
+> with provenance; the Rust crate is not published to crates.io.
 
 ## Use from JavaScript
 
 ```js
-const { parse } = require("@arkwarden/hcl");
+const { parse } = require("@arkwarden/hcl-parser");
 
 const source = 'resource "aws_s3_bucket" "logs" {\n  bucket = "logs"\n}\n';
 const { blocks } = parse(source);
@@ -45,7 +46,7 @@ normal parse error.
 ## Use from Rust
 
 ```rust
-let doc = arkwarden_hcl::parse(source)?;
+let doc = arkwarden_hcl_parser::parse(source)?;
 for block in &doc.blocks {
     println!("{} {:?} at line {}", block.kind, block.labels, block.range.start.line);
 }

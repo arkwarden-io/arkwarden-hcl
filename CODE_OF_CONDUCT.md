@@ -16,7 +16,7 @@ responsibilities of maintainers, the scope, and the enforcement guidelines in fu
 ## Reporting
 
 If you experience or witness unacceptable behaviour, report it privately to the
-maintainers through GitHub's [private vulnerability reporting](https://github.com/arkwarden-io/arkwarden-hcl/security/advisories/new)
+maintainers through GitHub's [private vulnerability reporting](https://github.com/arkwarden-io/arkwarden-hcl-parser/security/advisories/new)
 (Security → Report a vulnerability), and say in the title that it is a conduct
 report. All reports are reviewed and investigated promptly and confidentially.
 Maintainers are obligated to respect the privacy and security of anyone who

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use arkwarden_hcl::parse;
+use arkwarden_hcl_parser::parse;
 
 const SOURCE: &str = r#"# leading comment
 locals {
