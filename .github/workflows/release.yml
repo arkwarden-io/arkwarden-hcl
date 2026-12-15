@@ -147,24 +147,6 @@ jobs:
           packed="$(tar -xzOf "${tarballs[0]}" package/package.json | node -p 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); `${m.name}@${m.version}`')"
           [ "$packed" = "${name}@${ver}" ] || { echo "::error::tarball is $packed, the released commit declares ${name}@${ver}"; exit 1; }
 
-      # BOOTSTRAP ONLY. A trusted publisher can only be configured on a package that already
-      # exists, so the very first publish needs a token. When the NPM_TOKEN secret is set it
-      # is used; when it is unset or empty NODE_AUTH_TOKEN is left alone and npm
-      # authenticates through OIDC (an EMPTY NODE_AUTH_TOKEN would still be used). Remove
-      # the repository's access to the secret once the trusted publisher is set up.
-      - name: Use NPM_TOKEN when it is set
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "::add-mask::$NPM_TOKEN"
-            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
-            echo "Publishing with NPM_TOKEN (bootstrap)"
-          else
-            echo "NPM_TOKEN is not set: publishing through OIDC trusted publishing"
-          fi
-
       - name: Publish to npm (with provenance)
         run: |
           set -euo pipefail
