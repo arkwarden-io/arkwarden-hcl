@@ -1,0 +1,177 @@
+name: release
+
+# release-please opens a release PR from the Conventional Commits on main; merging it
+# tags the release, and the jobs below publish that commit's WebAssembly package to npm
+# as @arkwarden/hcl-parser. Same shape as arkwarden-nomenclature: the job that builds
+# holds no publish capability, and the job that publishes runs nothing from the repository.
+
+on:
+  push:
+    branches: [main]
+  # Publishes the version on main when npm does not have it yet (a failed publish, or a
+  # tagged version never published). Versions npm already has are skipped. Does not run
+  # release-please.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+    steps:
+      # A pull request opened with GITHUB_TOKEN starts no workflow, so without the PAT the
+      # release PR would carry no checks. Say so in the run.
+      - name: Warn when the release PR will have no checks
+        if: github.event_name == 'push'
+        env:
+          RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_PLEASE_TOKEN" ]; then
+            echo "::warning title=RELEASE_PLEASE_TOKEN is not set::the release PR is opened with GITHUB_TOKEN, so GitHub starts no checks on it"
+          fi
+
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        if: github.event_name == 'push'
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # The tests, on the commit about to be published: a published version cannot be withdrawn.
+  verify:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup is on the runner; rust-toolchain.toml pins the version, components and target.
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo test --locked
+
+  # Build and pack with no publish capability: no id-token, no npm environment, no cache.
+  build:
+    needs: [release-please, verify]
+    if: github.ref == 'refs/heads/main' && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: rustup show active-toolchain || rustup toolchain install
+      # Must match the wasm-bindgen crate version pinned in Cargo.toml.
+      - run: cargo install --locked wasm-bindgen-cli --version 0.2.130
+      - run: scripts/build-npm.sh
+      - run: npm test
+        working-directory: npm
+      - name: Pack
+        id: pack
+        run: |
+          set -euo pipefail
+          mkdir -p pack
+          (cd npm && npm pack --pack-destination ../pack)
+          tarballs=(pack/*.tgz)
+          [ "${#tarballs[@]}" -eq 1 ] || { echo "::error::expected one tarball"; exit 1; }
+          echo "sha256=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarball
+          path: pack
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the publish capability and so runs nothing from the repository or its
+  # dependencies: it checks the tarball `build` made and uploads it.
+  publish:
+    needs: [release-please, verify, build]
+    if: github.ref == 'refs/heads/main' && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch')
+    # Protected environment: main only. The npm trusted publisher requires it.
+    environment: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm OIDC trusted publishing and the provenance attestation
+    steps:
+      # Only for the name and version at the released commit. Nothing is executed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarball
+          path: pack
+
+      - name: Verify the tarball
+        env:
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          tarballs=(pack/*.tgz)
+          [ "${#tarballs[@]}" -eq 1 ] || { echo "::error::expected one tarball"; exit 1; }
+          echo "${EXPECTED_SHA256}  ${tarballs[0]}" | sha256sum --check --strict
+          name="$(node -p "require('./npm/package.json').name")"
+          ver="$(node -p "require('./npm/package.json').version")"
+          packed="$(tar -xzOf "${tarballs[0]}" package/package.json | node -p 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); `${m.name}@${m.version}`')"
+          [ "$packed" = "${name}@${ver}" ] || { echo "::error::tarball is $packed, the released commit declares ${name}@${ver}"; exit 1; }
+
+      # BOOTSTRAP ONLY. A trusted publisher can only be configured on a package that already
+      # exists, so the very first publish needs a token. When the NPM_TOKEN secret is set it
+      # is used; when it is unset or empty NODE_AUTH_TOKEN is left alone and npm
+      # authenticates through OIDC (an EMPTY NODE_AUTH_TOKEN would still be used). Remove
+      # the repository's access to the secret once the trusted publisher is set up.
+      - name: Use NPM_TOKEN when it is set
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "::add-mask::$NPM_TOKEN"
+            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
+            echo "Publishing with NPM_TOKEN (bootstrap)"
+          else
+            echo "NPM_TOKEN is not set: publishing through OIDC trusted publishing"
+          fi
+
+      - name: Publish to npm (with provenance)
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./npm/package.json').name")"
+          ver="$(node -p "require('./npm/package.json').version")"
+          if [ "$(npm view "${name}@${ver}" version 2>/dev/null || true)" = "$ver" ]; then
+            echo "already published: ${name}@${ver}"
+            exit 0
+          fi
+          npm publish ./pack/*.tgz --provenance --access public --ignore-scripts

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "pull-request-header": "Automated release PR: merging this tags the release and publishes @arkwarden/hcl-parser to npm.",
+  "packages": {
+    ".": {
+      "package-name": "arkwarden-hcl-parser",
+      "initial-version": "0.1.0",
+      "extra-files": [{ "type": "json", "path": "npm/package.json", "jsonpath": "$.version" }]
+    }
+  },
+  "release-type": "rust",
+  "changelog-path": "CHANGELOG.md",
+  "include-v-in-tag": true,
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "draft": false,
+  "prerelease": false,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "refactor", "section": "Refactoring" },
+    { "type": "docs", "section": "Documentation" },
+    { "type": "build", "section": "Build & Dependencies" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "ci", "section": "CI", "hidden": true },
+    { "type": "chore", "section": "Chores", "hidden": true },
+    { "type": "style", "section": "Styling", "hidden": true }
+  ]
+}
