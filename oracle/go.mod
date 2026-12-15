@@ -1,4 +1,4 @@
-module github.com/arkwarden-io/arkwarden-hcl/oracle
+module github.com/arkwarden-io/arkwarden-hcl-parser/oracle
 
 go 1.27.3
 

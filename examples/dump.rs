@@ -4,7 +4,7 @@
 //! one JSON line per file, in the same shape as the Go program in `oracle/`, which
 //! uses HashiCorp's own parser. CI diffs the two over real Terraform.
 
-use arkwarden_hcl::{Attribute, Block, Range};
+use arkwarden_hcl_parser::{Attribute, Block, Range};
 use serde_json::{Value, json};
 
 fn bytes(r: &Range) -> Value {
@@ -42,7 +42,7 @@ fn blocks(list: &[Block]) -> Value {
 fn main() {
     for path in std::env::args().skip(1) {
         let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        let record = match arkwarden_hcl::parse(&source) {
+        let record = match arkwarden_hcl_parser::parse(&source) {
             Ok(doc) => json!({
                 "file": path,
                 "error": false,
