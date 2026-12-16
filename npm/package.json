@@ -22,21 +22,23 @@
     "url": "https://github.com/arkwarden-io/arkwarden-hcl-parser/issues"
   },
   "type": "commonjs",
-  "main": "./dist/arkwarden_hcl_parser.js",
-  "types": "./dist/arkwarden_hcl_parser.d.ts",
+  "main": "./index.js",
+  "types": "./index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/arkwarden_hcl_parser.d.ts",
-      "default": "./dist/arkwarden_hcl_parser.js"
+      "types": "./index.d.ts",
+      "default": "./index.js"
     }
   },
   "files": [
+    "index.js",
+    "index.d.ts",
     "dist"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test"
   }
 }

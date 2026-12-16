@@ -1,0 +1,2 @@
+resource "r" "a
+b" {}

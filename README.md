@@ -48,10 +48,29 @@ Every range has `start` and `end` positions. A position gives:
 Expressions are returned as written and are never evaluated. Invalid HCL throws an `Error` with
 `line`, `column` and `reason`. The types are in [`npm/index.d.ts`](npm/index.d.ts).
 
+`parse` is synchronous and refuses a source over 1 MiB (`MAX_SOURCE_BYTES`, also exported) with a
+parse error before it reads it. A real Terraform file is a few tens of kilobytes. A file of nothing
+but empty blocks takes about two seconds and 450 MB at the limit as a JavaScript object, and the
+cost grows faster than the size beyond it, so cap the size you accept and parse untrusted sources in
+a worker with its own memory limit. The module keeps the memory it has grown to for as long as the
+process runs. If WebAssembly runs out of memory all the same, `parse` throws an `Error` that says
+so.
+
 A leading UTF-8 byte order mark is accepted, as in Terraform: it counts towards `offset` and `byte`
-but not towards `column`. One known difference remains: the parser underneath rejects blocks or
-expressions nested more than 64 levels deep, which Terraform's parser accepts. Such a file throws a
-normal parse error.
+but not towards `column`.
+
+The source is read as Terraform reads it: a line break inside a quoted string or label, a carriage
+return that does not start a line break, a heredoc whose end marker has no line break after it, a
+dot followed by a line break and `x.0.1` (Terraform reads `0.1` as a number) are errors, and a
+heredoc ends where Terraform ends it. The parser underneath is stricter than Terraform's in a few
+places, and a file that depends on one throws a normal parse error although Terraform reads it:
+blocks or expressions nested more than 64 levels deep, more than 128 chained binary operators, an
+object that repeats a key, a number such as `1e99999` that is out of range, and a legacy index
+written with an exponent or leading zeros (`x.1e5`, `x.007`).
+
+Only the native syntax is read: Terraform and OpenTofu files ending in `.tf` or `.tofu`.
+JSON-syntax files (`.tf.json`) are not supported and throw a parse error that says so, so filter
+files by extension before calling `parse`.
 
 ## Use from Rust
 
@@ -73,15 +92,19 @@ for block in &doc.blocks {
 
 `oracle/` is a small Go program that parses with [`hashicorp/hcl`](https://github.com/hashicorp/hcl),
 the parser Terraform itself uses. `scripts/differential.sh DIR...` parses every `.tf` file under the
-given directories with both and fails on any difference in block types, labels, attribute names or
-the byte range of any of them, and on any file only one of them rejects. CI runs it over the
-Terraform in ArkWarden Refactor, Import, Runbooks and Diagram (over 1,000 files) and over the
-hand-written cases in `tests/fixtures/`, such as a file with a byte order mark.
+given directories with both and fails on any difference in which files are valid, in block types,
+labels, attribute names and expression text, or in the line, column, offset and byte of the start
+and end of each of them. The oracle works out columns and offsets itself, in UTF-16 code units, so a
+position bug here shows up. CI runs it over the Terraform in ArkWarden Refactor, Import, Runbooks
+and Diagram (over 1,000 files) and over the hand-written cases in `tests/fixtures/`: `valid/` holds
+files Terraform accepts (byte order mark, CRLF, astral characters, heredocs, escaped labels,
+templates) and `invalid/` holds files it rejects. `scripts/mutational.sh` repeats the comparison over
+randomly broken copies of the same files.
 
 ## Building
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). `scripts/build-npm.sh` builds the WebAssembly module and
-its Node.js glue into `npm/dist`. The module is about 280 KB.
+its Node.js glue into `npm/dist`. The module is about 300 KB.
 
 ## Licence
 

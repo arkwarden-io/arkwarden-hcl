@@ -52,10 +52,44 @@ jobs:
         working-directory: npm
       - run: npm pack --dry-run
         working-directory: npm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-dist
+          path: npm/dist
+          if-no-files-found: error
+          retention-days: 1
 
-  # Differential test against HashiCorp's own parser (oracle/) over the Terraform in
-  # the public ArkWarden repositories. Their main branches move, so a new fixture that
-  # this parser reads differently from Terraform fails here.
+  # package.json says `node >=20`: run the tests of the module built above on the oldest
+  # and the middle supported release as well (the job above runs the newest).
+  npm-node:
+    name: npm (Node ${{ matrix.node }})
+    needs: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-dist
+          path: npm/dist
+      - run: npm test
+        working-directory: npm
+
+  # Differential test against HashiCorp's own parser (oracle/) over the hand-written
+  # fixtures and the Terraform in the public ArkWarden repositories, and over randomly
+  # broken copies of both. Their main branches move, so a new file that this parser
+  # reads differently from Terraform fails here.
   differential:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -91,6 +125,8 @@ jobs:
           cache: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: scripts/differential.sh tests/fixtures corpus/refactor corpus/import corpus/runbooks corpus/diagram
+      # Broken files: the two parsers must agree on which are valid, and on what the valid ones hold.
+      - run: scripts/mutational.sh 1 4000 tests/fixtures corpus/refactor corpus/import corpus/runbooks corpus/diagram
 
   # Every third-party `uses:` must be a full commit SHA whose `# vX.Y.Z` comment
   # names the tag it carries. Check-only: it never commits.
