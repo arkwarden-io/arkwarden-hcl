@@ -17,6 +17,7 @@ use hcl_edit::Span;
 use hcl_edit::structure::{BlockLabel, Body, Structure};
 use serde::Serialize;
 
+mod lexical;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
@@ -83,9 +84,9 @@ pub struct Block {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ParseError {
     pub message: String,
-    /// 1-based line, as the parser reports it.
+    /// 1-based line.
     pub line: u32,
-    /// 1-based column, as the parser reports it.
+    /// 1-based column, in UTF-16 code units, like [`Position::column`].
     pub column: u32,
 }
 
@@ -101,8 +102,19 @@ impl std::error::Error for ParseError {}
 ///
 /// A leading UTF-8 byte order mark is accepted, as Terraform accepts it: it counts
 /// towards `offset` and `byte` but not towards `column`, so the first token is still
-/// at column 1. Limits of the underlying parser: blocks and expressions nested more
-/// than 64 deep are rejected, which Terraform's own parser accepts.
+/// at column 1.
+///
+/// The source is checked as Terraform's parser checks it, where `hcl-edit` is more
+/// lenient: a line break in a quoted string or label, a carriage return that does not
+/// start a line break, a heredoc whose end marker has no line break after it, a dot
+/// followed by a line break and `.0.1` (Terraform reads `0.1` as a number) are errors.
+/// The underlying parser is stricter than Terraform's in a few places, and rejects
+/// source Terraform accepts: blocks and expressions nested more than 64 deep, more
+/// than 128 chained binary operators, an object that repeats a key, a number such as
+/// `1e99999` that is out of range, and a legacy index written with an exponent or
+/// leading zeros (`x.1e5`, `x.007`).
+///
+/// Only the native syntax is read, not JSON syntax (`.tf.json`).
 pub fn parse(source: &str) -> Result<Document, ParseError> {
     if u32::try_from(source.len()).is_err() {
         return Err(ParseError {
@@ -113,31 +125,64 @@ pub fn parse(source: &str) -> Result<Document, ParseError> {
     }
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
     let bom = source.len() - text.len();
-    let body = hcl_edit::parser::parse_body(text).map_err(|err| {
-        let location = err.location();
-        ParseError {
-            message: err.message().to_owned(),
-            line: to_u32(location.line()),
-            column: to_u32(location.column()),
-        }
-    })?;
+    let fail = |at: usize, message: &str| error_at(text, at, message);
+    let mut rewrite = lexical::scan(text).map_err(|err| fail(err.at, &err.message))?;
+    let parsed = rewrite.apply(text);
+    let body = hcl_edit::parser::parse_body(&parsed)
+        .map_err(|err| fail(rewrite.original(err.location().offset()), err.message()))?;
     let index = LineIndex::new(source, bom);
-    let (attributes, blocks) = convert_body(&body, text, &index)?;
+    let (attributes, blocks) = convert_body(&body, text, &index, &rewrite)?;
     Ok(Document { attributes, blocks })
+}
+
+/// An error at a byte offset of `text`, with its line and its column in UTF-16 units.
+fn error_at(text: &str, at: usize, message: &str) -> ParseError {
+    // Native syntax never starts with a brace: this is `.tf.json`.
+    let json = text.trim_start().starts_with('{');
+    let (at, message) = if json {
+        let brace = text.len() - text.trim_start().len();
+        (
+            brace,
+            "this looks like JSON syntax (.tf.json), which is not supported: only the \
+             native HCL syntax is read"
+                .to_owned(),
+        )
+    } else {
+        (at, message.to_owned())
+    };
+    let at = text.floor_char_boundary(at.min(text.len()));
+    let before = &text[..at];
+    let line_start = before.rfind('\n').map_or(0, |n| n + 1);
+    ParseError {
+        message,
+        line: to_u32(before.matches('\n').count() + 1),
+        column: to_u32(text[line_start..at].encode_utf16().count() + 1),
+    }
 }
 
 fn convert_body(
     body: &Body,
     text: &str,
     index: &LineIndex,
+    rewrite: &lexical::Rewrite,
 ) -> Result<(Vec<Attribute>, Vec<Block>), ParseError> {
     let mut attributes = Vec::new();
     let mut blocks = Vec::new();
     for structure in body.iter() {
         match structure {
             Structure::Attribute(attr) => {
-                let name_span = span_of(&attr.key, "attribute name")?;
-                let value_span = span_of(&attr.value, "attribute value")?;
+                let name_span = span_of(&attr.key, "attribute name", rewrite)?;
+                let mut value_span = span_of(&attr.value, "attribute value", rewrite)?;
+                // Terraform ends a heredoc at the end of its marker's line, so white
+                // space after the marker is part of the expression, as it is not
+                // after any other expression.
+                if text[value_span.clone()].starts_with("<<") {
+                    let tail = &text[value_span.end..];
+                    let blank = tail
+                        .find(|c: char| !c.is_whitespace() || c == '\n' || c == '\r')
+                        .unwrap_or(tail.len());
+                    value_span.end += blank;
+                }
                 attributes.push(Attribute {
                     name: attr.key.as_str().to_owned(),
                     expression: text[value_span.clone()].to_owned(),
@@ -147,12 +192,12 @@ fn convert_body(
                 });
             }
             Structure::Block(block) => {
-                let type_span = span_of(&block.ident, "block type")?;
-                let block_span = span_of(block, "block")?;
-                let (attrs, nested) = convert_body(&block.body, text, index)?;
+                let type_span = span_of(&block.ident, "block type", rewrite)?;
+                let block_span = span_of(block, "block", rewrite)?;
+                let (attrs, nested) = convert_body(&block.body, text, index, rewrite)?;
                 let mut label_ranges = Vec::new();
                 for label in &block.labels {
-                    label_ranges.push(index.range(label_span(label)?));
+                    label_ranges.push(index.range(label_span(label, rewrite)?));
                 }
                 blocks.push(Block {
                     kind: block.ident.as_str().to_owned(),
@@ -169,22 +214,31 @@ fn convert_body(
     Ok((attributes, blocks))
 }
 
-fn label_span(label: &BlockLabel) -> Result<std::ops::Range<usize>, ParseError> {
+fn label_span(
+    label: &BlockLabel,
+    rewrite: &lexical::Rewrite,
+) -> Result<std::ops::Range<usize>, ParseError> {
     match label {
-        BlockLabel::Ident(ident) => span_of(ident, "block label"),
-        BlockLabel::String(string) => span_of(string, "block label"),
+        BlockLabel::Ident(ident) => span_of(ident, "block label", rewrite),
+        BlockLabel::String(string) => span_of(string, "block label", rewrite),
     }
 }
 
 // hcl-edge sets a span on every node it parses; only nodes built in code lack one,
 // and this crate never builds any. If that ever changed, a WebAssembly caller would
 // get a trap instead of an error, so report it as a parse error rather than panic.
-fn span_of(node: &impl Span, what: &str) -> Result<std::ops::Range<usize>, ParseError> {
-    node.span().ok_or_else(|| ParseError {
-        message: format!("the parser returned a {what} without a position"),
-        line: 1,
-        column: 1,
-    })
+fn span_of(
+    node: &impl Span,
+    what: &str,
+    rewrite: &lexical::Rewrite,
+) -> Result<std::ops::Range<usize>, ParseError> {
+    node.span()
+        .map(|span| rewrite.original_range(span))
+        .ok_or_else(|| ParseError {
+            message: format!("the parser returned a {what} without a position"),
+            line: 1,
+            column: 1,
+        })
 }
 
 // `parse` refuses sources over u32::MAX bytes, so every offset fits.

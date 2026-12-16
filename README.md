@@ -49,9 +49,20 @@ Expressions are returned as written and are never evaluated. Invalid HCL throws 
 `line`, `column` and `reason`. The types are in [`npm/index.d.ts`](npm/index.d.ts).
 
 A leading UTF-8 byte order mark is accepted, as in Terraform: it counts towards `offset` and `byte`
-but not towards `column`. One known difference remains: the parser underneath rejects blocks or
-expressions nested more than 64 levels deep, which Terraform's parser accepts. Such a file throws a
-normal parse error.
+but not towards `column`.
+
+The source is read as Terraform reads it: a line break inside a quoted string or label, a carriage
+return that does not start a line break, a heredoc whose end marker has no line break after it, a
+dot followed by a line break and `x.0.1` (Terraform reads `0.1` as a number) are errors, and a
+heredoc ends where Terraform ends it. The parser underneath is stricter than Terraform's in a few
+places, and a file that depends on one throws a normal parse error although Terraform reads it:
+blocks or expressions nested more than 64 levels deep, more than 128 chained binary operators, an
+object that repeats a key, a number such as `1e99999` that is out of range, and a legacy index
+written with an exponent or leading zeros (`x.1e5`, `x.007`).
+
+Only the native syntax is read: Terraform and OpenTofu files ending in `.tf` or `.tofu`.
+JSON-syntax files (`.tf.json`) are not supported and throw a parse error that says so, so filter
+files by extension before calling `parse`.
 
 ## Use from Rust
 

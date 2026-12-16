@@ -51,16 +51,24 @@ fn main() {
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         // A file that is not UTF-8 is a file both parsers reject.
         let parsed = String::from_utf8(bytes)
-            .ok()
-            .and_then(|source| arkwarden_hcl_parser::parse(&source).ok());
+            .map_err(|e| e.to_string())
+            .and_then(|source| arkwarden_hcl_parser::parse(&source).map_err(|e| e.to_string()));
         let record = match parsed {
-            Some(doc) => json!({
+            Ok(doc) => json!({
                 "file": path,
                 "error": false,
                 "attributes": attributes(&doc.attributes),
                 "blocks": blocks(&doc.blocks),
             }),
-            None => json!({"file": path, "error": true, "attributes": [], "blocks": []}),
+            // `reason` is not in the oracle's output: the script that compares the
+            // two drops it, after using it to set aside the known limits of `hcl-edit`.
+            Err(reason) => json!({
+                "file": path,
+                "error": true,
+                "reason": reason,
+                "attributes": [],
+                "blocks": [],
+            }),
         };
         println!("{record}");
     }

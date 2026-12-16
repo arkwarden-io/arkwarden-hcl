@@ -288,3 +288,164 @@ fn labels_are_unquoted_and_their_ranges_keep_the_quotes() {
         .collect();
     assert_eq!(written, ["\"a\\\"b\"", "\"\\u00e9\"", "bare"]);
 }
+
+fn error_of(source: &str) -> arkwarden_hcl_parser::ParseError {
+    parse(source).expect_err("the source should be rejected")
+}
+
+#[test]
+fn a_line_break_in_a_quoted_string_is_an_error_at_the_line_break() {
+    let err =
+        error_of("resource \"r\" \"n\" {\n  description = \"first line\n  second line\"\n}\n");
+    assert_eq!((err.line, err.column), (2, 28), "{err}");
+    assert!(err.message.contains("line break"), "{err}");
+    // Not even where a missing quote would swallow the next attribute.
+    assert!(parse("a = \"x\r\ny\"\nb = 1\n").is_err());
+    assert!(parse("a = \"x\ry\"\n").is_err());
+    // A line break inside `${ }` is fine; one in the literal text around it is not.
+    assert!(parse("a = \"${\n  x\n}\"\n").is_ok());
+    assert!(parse("a = \"${x}\ny\"\n").is_err());
+    assert!(parse("a = \"%{ if x }a\nb%{ endif }\"\n").is_err());
+    assert!(parse("a = \"$${\nx\"\n").is_err());
+}
+
+#[test]
+fn a_line_break_in_a_label_is_an_error() {
+    let err = error_of("resource \"a\nb\" \"n\" {}\n");
+    assert_eq!((err.line, err.column), (1, 12), "{err}");
+}
+
+#[test]
+fn a_heredoc_end_marker_needs_a_line_break_after_it() {
+    let err = error_of("a = <<EOT\nhi\nEOT");
+    assert_eq!(err.line, 3, "{err}");
+    assert!(err.message.contains("line break"), "{err}");
+    assert!(parse("a = <<EOT\nhi\nEOT  ").is_err());
+    assert!(parse("a = f(<<EOT\nhi\nEOT)\n").is_err());
+    // A last line break is not needed when the file ends with one.
+    assert!(parse("a = <<EOT\nhi\nEOT\n").is_ok());
+    assert!(parse("a = <<EOT\r\nhi\r\nEOT\r\n").is_ok());
+}
+
+#[test]
+fn a_heredoc_ends_where_terraform_ends_it() {
+    // Empty, so `hcl-edit` alone would run on to the next end marker.
+    let source = "a = <<EOT\nEOT\nb = <<EOT\nx\nEOT\nc = <<EOT\n  EOT\nd = 1\n";
+    let doc = parse(source).unwrap();
+    let found: Vec<_> = doc
+        .attributes
+        .iter()
+        .map(|a| (a.name.as_str(), a.expression.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("a", "<<EOT\nEOT"),
+            ("b", "<<EOT\nx\nEOT"),
+            ("c", "<<EOT\n  EOT"),
+            ("d", "1"),
+        ]
+    );
+    assert_eq!(doc.attributes[3].name_range.start.line, 8);
+    // A line with text after the marker is text, and one with white space of any
+    // kind around the marker is the end.
+    let source = "a = <<EOT\nEOT # not the end\nEOT)\n\u{a0}EOT\u{a0}\nb = 1\n";
+    let doc = parse(source).unwrap();
+    assert_eq!(
+        doc.attributes[0].expression,
+        "<<EOT\nEOT # not the end\nEOT)\n\u{a0}EOT\u{a0}"
+    );
+    assert_eq!(doc.attributes[1].name, "b");
+    // The end marker's line is the end of the expression, white space included.
+    let doc = parse("a = <<EOT\nx\nEOT  \nb = 1\n").unwrap();
+    assert_eq!(doc.attributes[0].expression, "<<EOT\nx\nEOT  ");
+    assert_eq!(doc.attributes[0].expression_range.end.column, 6);
+    // An end marker that ends nothing is an error, as in Terraform.
+    assert!(parse("a = <<EOT\n  EOT\nEOT\n").is_err());
+}
+
+#[test]
+fn a_dot_needs_a_name_or_an_index_after_it() {
+    let err = error_of("a = x.\nb\nc = 1\n");
+    assert_eq!((err.line, err.column), (1, 6), "{err}");
+    assert!(parse("a = x. # c\nb\n").is_err());
+    // Where line breaks do not end the statement, they are white space.
+    assert!(parse("a = [x.\nb]\n").is_ok());
+    assert!(parse("a = f(x.\nb)\n").is_ok());
+    assert!(parse("a = f(x...\n)\n").is_ok());
+    // `0.1` is one number, so `x.0.1` is not two indexes.
+    let err = error_of("a = x.0.1\n");
+    assert_eq!((err.line, err.column), (1, 6), "{err}");
+    assert!(parse("a = x.0.b\n").is_ok());
+    assert!(parse("a = x[0].1\n").is_ok());
+    assert!(parse("a = 1.2.3\n").is_err());
+}
+
+#[test]
+fn a_carriage_return_must_start_a_line_break() {
+    assert!(parse("a = 1\rb = 2\n").is_err());
+    assert!(parse("\rb = 2\n").is_err());
+    assert!(parse("a = [1,\r2]\n").is_err());
+    assert!(parse("a = 1\r").is_err());
+    assert!(parse("a = <<EOT\nx\ry\nEOT\n").is_err());
+    let err = error_of("a = 1\nb = 2\rc = 3\n");
+    assert_eq!((err.line, err.column), (2, 6), "{err}");
+    assert!(parse("a = 1\r\nb = 2\r\n").is_ok());
+    // In a comment it is text, as in Terraform: the rest of the line is the comment.
+    let doc = parse("# one\rb = 1\nc = 2 // two\rd = 3\n/* three\r four */ e = 4\n").unwrap();
+    let names: Vec<_> = doc.attributes.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["c", "e"]);
+    assert_eq!(doc.attributes[0].name_range.start.line, 2);
+    assert_eq!(doc.attributes[1].name_range.start.line, 3);
+    assert_eq!(doc.attributes[1].name_range.start.column, 19);
+}
+
+#[test]
+fn json_syntax_is_named_as_such() {
+    let err = error_of("{\"resource\": {}}\n");
+    assert_eq!((err.line, err.column), (1, 1), "{err}");
+    assert!(err.message.contains("JSON"), "{err}");
+    let err = error_of("\n  {\"resource\": {}}\n");
+    assert_eq!((err.line, err.column), (2, 3), "{err}");
+}
+
+#[test]
+fn error_positions_are_utf16_columns_where_the_problem_is() {
+    // The emoji is two UTF-16 units, so the `@` is at column 10, not 9.
+    let err = error_of("a = \"😀\" @\n");
+    assert_eq!((err.line, err.column), (1, 10), "{err}");
+    // An unterminated construct is reported where it starts, not at the statement.
+    let err = error_of("a = 1\nb = {\n  x = 1\n");
+    assert_eq!((err.line, err.column), (2, 5), "{err}");
+    assert!(err.message.contains("unclosed `{`"), "{err}");
+    let err = error_of("a = 1\nb = (1 +\n");
+    assert_eq!((err.line, err.column), (2, 5), "{err}");
+    let err = error_of("a = 1\nb = [\n  \"x\",\n");
+    assert_eq!((err.line, err.column), (2, 5), "{err}");
+    let err = error_of("a = 1\n/* nope\n b = 2\n");
+    assert_eq!((err.line, err.column), (2, 1), "{err}");
+    assert!(err.message.contains("comment"), "{err}");
+    let err = error_of("a = 1\nb = <<EOT\nhello\nworld\n");
+    assert_eq!((err.line, err.column), (2, 5), "{err}");
+    assert!(err.message.contains("EOT"), "{err}");
+    let err = error_of("a = 1\nb = \"abc");
+    assert_eq!((err.line, err.column), (2, 5), "{err}");
+    let err = error_of("a = 1\nb = \"x${y\n");
+    assert_eq!((err.line, err.column), (2, 7), "{err}");
+    // After a rewritten empty heredoc the line is still the line in the source.
+    let err = error_of("a = <<EOT\nEOT\nb = = 1\n");
+    assert_eq!(err.line, 3, "{err}");
+}
+
+#[test]
+fn ranges_after_a_rewritten_heredoc_are_where_the_source_has_them() {
+    let source = "a = <<EOT\nEOT\nb = <<EOT\n  EOT\nc = \"é\"\n";
+    let doc = parse(source).unwrap();
+    let c = &doc.attributes[2];
+    assert_eq!(c.name_range.start.line, 5);
+    assert_eq!(
+        slice(source, c.range.start.offset, c.range.end.offset),
+        "c = \"é\""
+    );
+    assert_eq!(c.expression_range.end.byte as usize, source.len() - 1);
+}

@@ -53,9 +53,10 @@ jobs:
       - run: npm pack --dry-run
         working-directory: npm
 
-  # Differential test against HashiCorp's own parser (oracle/) over the Terraform in
-  # the public ArkWarden repositories. Their main branches move, so a new fixture that
-  # this parser reads differently from Terraform fails here.
+  # Differential test against HashiCorp's own parser (oracle/) over the hand-written
+  # fixtures and the Terraform in the public ArkWarden repositories, and over randomly
+  # broken copies of both. Their main branches move, so a new file that this parser
+  # reads differently from Terraform fails here.
   differential:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -91,6 +92,8 @@ jobs:
           cache: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: scripts/differential.sh tests/fixtures corpus/refactor corpus/import corpus/runbooks corpus/diagram
+      # Broken files: the two parsers must agree on which are valid, and on what the valid ones hold.
+      - run: scripts/mutational.sh 1 4000 tests/fixtures corpus/refactor corpus/import corpus/runbooks corpus/diagram
 
   # Every third-party `uses:` must be a full commit SHA whose `# vX.Y.Z` comment
   # names the tag it carries. Check-only: it never commits.
