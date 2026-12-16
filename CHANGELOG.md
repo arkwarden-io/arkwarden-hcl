@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/arkwarden-io/arkwarden-hcl-parser/compare/v0.1.1...v0.1.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* read HCL the way Terraform does, refuse oversized sources and check every position against Terraform ([#10](https://github.com/arkwarden-io/arkwarden-hcl-parser/issues/10)) ([9e9adce](https://github.com/arkwarden-io/arkwarden-hcl-parser/commit/9e9adcedee3441f57ad087ef53fd628abb5dbc76629116b2d6c3e20a8ad71887))
+
 ## [0.1.1](https://github.com/arkwarden-io/arkwarden-hcl-parser/compare/v0.1.0...v0.1.1) (2026-12-15)
 
 
