@@ -142,3 +142,36 @@ test("turns a WebAssembly trap into an error that says what to do", () => {
     glue.parse = original;
   }
 });
+
+test("positions after astral characters and CRLF line breaks slice back to the text", () => {
+  const source = 'a = "😀😀" # 😀\r\nb = <<-EOT\r\n  😀\r\n  EOT\r\nc = "é"\r\n';
+  const doc = parse(source);
+  const [a, b, c] = doc.attributes;
+  // The emoji count two UTF-16 units, so the value of `a` is 6 units wide.
+  assert.equal(a.expression_range.start.column, 5);
+  assert.equal(a.expression_range.end.column, 11);
+  assert.equal(source.slice(a.expression_range.start.offset, a.expression_range.end.offset), '"😀😀"');
+  assert.equal(b.name_range.start.line, 2);
+  assert.equal(
+    source.slice(b.expression_range.start.offset, b.expression_range.end.offset),
+    "<<-EOT\r\n  😀\r\n  EOT",
+  );
+  assert.equal(b.expression_range.end.line, 4);
+  assert.equal(c.name_range.start.line, 5);
+  assert.equal(source.slice(c.range.start.offset, c.range.end.offset), 'c = "é"');
+});
+
+test("reports an error's column in UTF-16 code units and where the problem starts", () => {
+  assert.throws(
+    () => parse('a = "😀" @\n'),
+    (err) => err.line === 1 && err.column === 10,
+  );
+  assert.throws(
+    () => parse('a = 1\nb = {\n  x = 1\n'),
+    (err) => err.line === 2 && err.column === 5 && /unclosed/.test(err.reason),
+  );
+  assert.throws(
+    () => parse('x = "one\ntwo"\n'),
+    (err) => err.line === 1 && err.column === 9 && /line break/.test(err.reason),
+  );
+});
