@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/arkwarden-io/arkwarden-hcl-parser/compare/v0.1.0...v0.1.1) (2026-12-15)
+
+
+### Documentation
+
+* rewrite the README around what the parser does and how to install it ([#6](https://github.com/arkwarden-io/arkwarden-hcl-parser/issues/6)) ([3030925](https://github.com/arkwarden-io/arkwarden-hcl-parser/commit/30309255f9910fc3f914ee0027bac9533d5e4e5751b69b8c9bd05406f12c8ffb))
+
 ## 0.1.0 (2026-12-15)
 
 

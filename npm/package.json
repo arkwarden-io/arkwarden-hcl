@@ -1,6 +1,6 @@
 {
   "name": "@arkwarden/hcl-parser",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Reads Terraform and OpenTofu files and returns every block and attribute with its exact source position. Rust compiled to WebAssembly.",
   "keywords": [
     "hcl",
