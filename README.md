@@ -73,10 +73,14 @@ for block in &doc.blocks {
 
 `oracle/` is a small Go program that parses with [`hashicorp/hcl`](https://github.com/hashicorp/hcl),
 the parser Terraform itself uses. `scripts/differential.sh DIR...` parses every `.tf` file under the
-given directories with both and fails on any difference in block types, labels, attribute names or
-the byte range of any of them, and on any file only one of them rejects. CI runs it over the
-Terraform in ArkWarden Refactor, Import, Runbooks and Diagram (over 1,000 files) and over the
-hand-written cases in `tests/fixtures/`, such as a file with a byte order mark.
+given directories with both and fails on any difference in which files are valid, in block types,
+labels, attribute names and expression text, or in the line, column, offset and byte of the start
+and end of each of them. The oracle works out columns and offsets itself, in UTF-16 code units, so a
+position bug here shows up. CI runs it over the Terraform in ArkWarden Refactor, Import, Runbooks
+and Diagram (over 1,000 files) and over the hand-written cases in `tests/fixtures/`: `valid/` holds
+files Terraform accepts (byte order mark, CRLF, astral characters, heredocs, escaped labels,
+templates) and `invalid/` holds files it rejects. `scripts/mutational.sh` repeats the comparison over
+randomly broken copies of the same files.
 
 ## Building
 

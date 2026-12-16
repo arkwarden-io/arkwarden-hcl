@@ -2,13 +2,18 @@
 
 //! Prints the structure this crate finds in each file named on the command line,
 //! one JSON line per file, in the same shape as the Go program in `oracle/`, which
-//! uses HashiCorp's own parser. CI diffs the two over real Terraform.
+//! uses HashiCorp's own parser. CI diffs the two over real Terraform, hand-written
+//! fixtures and mutated copies of both.
 
-use arkwarden_hcl_parser::{Attribute, Block, Range};
+use arkwarden_hcl_parser::{Attribute, Block, Position, Range};
 use serde_json::{Value, json};
 
-fn bytes(r: &Range) -> Value {
-    json!([r.start.byte, r.end.byte])
+fn position(p: &Position) -> Value {
+    json!([p.line, p.column, p.offset, p.byte])
+}
+
+fn span(r: &Range) -> Value {
+    json!({"start": position(&r.start), "end": position(&r.end)})
 }
 
 fn attributes(attrs: &[Attribute]) -> Value {
@@ -17,8 +22,9 @@ fn attributes(attrs: &[Attribute]) -> Value {
         .map(|a| {
             json!({
                 "name": a.name,
-                "name_bytes": bytes(&a.name_range),
-                "expression_bytes": bytes(&a.expression_range),
+                "expression": a.expression,
+                "name_range": span(&a.name_range),
+                "expression_range": span(&a.expression_range),
             })
         })
         .collect()
@@ -30,8 +36,9 @@ fn blocks(list: &[Block]) -> Value {
             json!({
                 "type": b.kind,
                 "labels": b.labels,
-                "bytes": bytes(&b.range),
-                "label_bytes": b.label_ranges.iter().map(bytes).collect::<Vec<_>>(),
+                "range": span(&b.range),
+                "type_range": span(&b.type_range),
+                "label_ranges": b.label_ranges.iter().map(span).collect::<Vec<_>>(),
                 "attributes": attributes(&b.attributes),
                 "blocks": blocks(&b.blocks),
             })
@@ -41,15 +48,19 @@ fn blocks(list: &[Block]) -> Value {
 
 fn main() {
     for path in std::env::args().skip(1) {
-        let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        let record = match arkwarden_hcl_parser::parse(&source) {
-            Ok(doc) => json!({
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        // A file that is not UTF-8 is a file both parsers reject.
+        let parsed = String::from_utf8(bytes)
+            .ok()
+            .and_then(|source| arkwarden_hcl_parser::parse(&source).ok());
+        let record = match parsed {
+            Some(doc) => json!({
                 "file": path,
                 "error": false,
                 "attributes": attributes(&doc.attributes),
                 "blocks": blocks(&doc.blocks),
             }),
-            Err(_) => json!({"file": path, "error": true, "attributes": [], "blocks": []}),
+            None => json!({"file": path, "error": true, "attributes": [], "blocks": []}),
         };
         println!("{record}");
     }

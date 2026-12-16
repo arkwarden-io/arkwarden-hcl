@@ -202,3 +202,89 @@ fn nesting_deeper_than_64_is_an_error_not_a_crash() {
     }
     assert!(parse(&shallow).is_ok());
 }
+
+#[test]
+fn astral_characters_count_two_utf16_units() {
+    // Each emoji is one code point, four UTF-8 bytes and two UTF-16 units.
+    let source = "a = \"😀😀\" # 😀\nb = 1\n";
+    let doc = parse(source).unwrap();
+    let a = &doc.attributes[0];
+    assert_eq!(a.expression, "\"😀😀\"");
+    // `a = ` is 4 units, so the value starts at column 5 and is 6 units long.
+    assert_eq!(a.expression_range.start.column, 5);
+    assert_eq!(a.expression_range.end.column, 11);
+    assert_eq!(a.expression_range.end.offset, 10);
+    assert_eq!(a.expression_range.end.byte, 14);
+    let b = &doc.attributes[1];
+    assert_eq!(b.name_range.start.line, 2);
+    assert_eq!(b.name_range.start.column, 1);
+    // `a = "😀😀" # 😀\n` is 16 UTF-16 units and 22 bytes.
+    assert_eq!(b.name_range.start.offset, 16);
+    assert_eq!(b.name_range.start.byte, 22);
+    assert_eq!(
+        slice(source, b.range.start.offset, b.range.end.offset),
+        "b = 1"
+    );
+}
+
+#[test]
+fn the_end_of_a_range_after_an_astral_character_is_in_utf16_units() {
+    let source = "x { y = \"😀\" }\n";
+    let doc = parse(source).unwrap();
+    let block = &doc.blocks[0];
+    let y = &block.attributes[0];
+    // `x { y = ` is 8 units; the quoted emoji is 4 units (6 bytes more than 2 quotes).
+    assert_eq!(y.expression_range.start.column, 9);
+    assert_eq!(y.expression_range.end.column, 13);
+    assert_eq!(y.expression_range.end.offset, 12);
+    assert_eq!(y.expression_range.end.byte, 14);
+    // The brace is at column 14, so the block ends, exclusive, at column 15.
+    assert_eq!(block.range.end.column, 15);
+    assert_eq!(block.range.end.offset, 14);
+    assert_eq!(block.range.end.byte, 16);
+}
+
+#[test]
+fn crlf_line_endings_count_one_line_each() {
+    let source = "a = 1\r\nb {\r\n  c = \"x\"\r\n}\r\n";
+    let doc = parse(source).unwrap();
+    assert_eq!(doc.attributes[0].expression, "1");
+    let b = &doc.blocks[0];
+    assert_eq!(b.range.start.line, 2);
+    assert_eq!(b.range.end.line, 4);
+    let c = &b.attributes[0];
+    assert_eq!(c.name_range.start.line, 3);
+    assert_eq!(c.name_range.start.column, 3);
+    assert_eq!(c.expression, "\"x\"");
+    assert_eq!(
+        slice(source, c.range.start.offset, c.range.end.offset),
+        "c = \"x\""
+    );
+}
+
+#[test]
+fn heredoc_expressions_span_their_lines_and_end_markers() {
+    let source = "a = <<-EOT\n  one\n  two\n  EOT\nb = 1\n";
+    let doc = parse(source).unwrap();
+    let a = &doc.attributes[0];
+    assert_eq!(a.expression, "<<-EOT\n  one\n  two\n  EOT");
+    assert_eq!(a.expression_range.start.line, 1);
+    assert_eq!(a.expression_range.start.column, 5);
+    assert_eq!(a.expression_range.end.line, 4);
+    assert_eq!(a.expression_range.end.column, 6);
+    assert_eq!(doc.attributes[1].name_range.start.line, 5);
+}
+
+#[test]
+fn labels_are_unquoted_and_their_ranges_keep_the_quotes() {
+    let source = "resource \"a\\\"b\" \"\\u00e9\" bare {}\n";
+    let doc = parse(source).unwrap();
+    let block = &doc.blocks[0];
+    assert_eq!(block.labels, ["a\"b", "é", "bare"]);
+    let written: Vec<_> = block
+        .label_ranges
+        .iter()
+        .map(|r| slice(source, r.start.offset, r.end.offset))
+        .collect();
+    assert_eq!(written, ["\"a\\\"b\"", "\"\\u00e9\"", "bare"]);
+}
