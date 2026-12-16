@@ -46,3 +46,46 @@ test("rejects nesting deeper than 64 with a located error, not a trap", () => {
     (err) => err instanceof Error && typeof err.line === "number" && !/unreachable/.test(err.message),
   );
 });
+
+test("is the package a caller installs: imported by name, from CommonJS and ESM", async () => {
+  const byName = require("@arkwarden/hcl-parser");
+  assert.equal(typeof byName.parse, "function");
+  const esm = await import("@arkwarden/hcl-parser");
+  assert.equal(typeof esm.parse, "function");
+  assert.equal(esm.parse("a = 1\n").attributes[0].expression, "1");
+  assert.equal(byName.parse, require("..").parse);
+});
+
+test("throws a TypeError that names the problem for anything but a string", () => {
+  const cases = [
+    [123, /number/],
+    [{}, /object/],
+    [null, /null/],
+    [undefined, /undefined/],
+    [["a = 1"], /array/],
+    [Buffer.from("a = 1\n"), /Buffer.*toString/],
+    [new Uint8Array([97]), /Uint8Array/],
+    [new String("a = 1"), /String object/],
+    [Symbol("s"), /symbol/],
+    [() => "a = 1", /function/],
+  ];
+  for (const [value, message] of cases) {
+    assert.throws(
+      () => parse(value),
+      (err) => err instanceof TypeError && /parse expects the source as a string/.test(err.message) && message.test(err.message),
+      String(typeof value),
+    );
+  }
+  // The module is still usable after misuse.
+  assert.equal(parse("a = 1\n").attributes.length, 1);
+});
+
+test("accepts every string the types promise, the empty one included", () => {
+  assert.deepEqual(parse(""), { attributes: [], blocks: [] });
+  assert.equal(parse("a = 1").attributes[0].expression, "1");
+  // A lone surrogate is one UTF-16 unit that the parser reads as U+FFFD, so offsets stay aligned.
+  const source = 'a = "\ud800" # x\nb = 2\n';
+  const doc = parse(source);
+  const b = doc.attributes[1];
+  assert.equal(source.slice(b.range.start.offset, b.range.end.offset), "b = 2");
+});
