@@ -449,3 +449,20 @@ fn ranges_after_a_rewritten_heredoc_are_where_the_source_has_them() {
     );
     assert_eq!(c.expression_range.end.byte as usize, source.len() - 1);
 }
+
+#[test]
+fn a_source_over_the_limit_is_an_error_before_it_is_parsed() {
+    use arkwarden_hcl_parser::MAX_SOURCE_BYTES;
+    // A comment of exactly the limit is fine.
+    let at_limit = format!("#{}\n", "x".repeat(MAX_SOURCE_BYTES - 2));
+    assert_eq!(at_limit.len(), MAX_SOURCE_BYTES);
+    assert!(parse(&at_limit).is_ok());
+    let over = format!("#{}\n", "x".repeat(MAX_SOURCE_BYTES - 1));
+    let err = parse(&over).unwrap_err();
+    assert_eq!((err.line, err.column), (1, 1));
+    assert!(err.message.contains("over the limit"), "{err}");
+    assert!(err.message.contains(&MAX_SOURCE_BYTES.to_string()), "{err}");
+    // Bytes count, not characters: a file of 3-byte characters is over at a third.
+    let wide = "日".repeat(MAX_SOURCE_BYTES / 3 + 1);
+    assert!(parse(&format!("#{wide}\n")).is_err());
+}

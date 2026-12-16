@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The JavaScript entry point. `parse` returns the same data as the Rust
-//! [`crate::parse`], as a plain object with camelCase keys, and throws on a parse
-//! error with `line` and `column` set on the error.
+//! [`crate::parse`], as a plain object with the same snake_case keys, and throws on a
+//! parse error with `line`, `column` and `reason` set on the error. `npm/index.js`
+//! wraps it and is the package's entry point.
 
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -20,6 +21,13 @@ pub fn parse(source: &str) -> Result<JsValue, JsValue> {
             Err(error)
         }
     }
+}
+
+/// [`crate::MAX_SOURCE_BYTES`], for the wrapper to check the length of a string
+/// before it is copied into the module.
+#[wasm_bindgen(js_name = max_source_bytes)]
+pub fn max_source_bytes() -> u32 {
+    u32::try_from(crate::MAX_SOURCE_BYTES).unwrap_or(u32::MAX)
 }
 
 fn js_sys_error(message: &str) -> JsValue {

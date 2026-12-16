@@ -48,6 +48,14 @@ Every range has `start` and `end` positions. A position gives:
 Expressions are returned as written and are never evaluated. Invalid HCL throws an `Error` with
 `line`, `column` and `reason`. The types are in [`npm/index.d.ts`](npm/index.d.ts).
 
+`parse` is synchronous and refuses a source over 1 MiB (`MAX_SOURCE_BYTES`, also exported) with a
+parse error before it reads it. A real Terraform file is a few tens of kilobytes. A file of nothing
+but empty blocks takes about two seconds and 450 MB at the limit as a JavaScript object, and the
+cost grows faster than the size beyond it, so cap the size you accept and parse untrusted sources in
+a worker with its own memory limit. The module keeps the memory it has grown to for as long as the
+process runs. If WebAssembly runs out of memory all the same, `parse` throws an `Error` that says
+so.
+
 A leading UTF-8 byte order mark is accepted, as in Terraform: it counts towards `offset` and `byte`
 but not towards `column`.
 
@@ -96,7 +104,7 @@ randomly broken copies of the same files.
 ## Building
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). `scripts/build-npm.sh` builds the WebAssembly module and
-its Node.js glue into `npm/dist`. The module is about 280 KB.
+its Node.js glue into `npm/dist`. The module is about 300 KB.
 
 ## Licence
 

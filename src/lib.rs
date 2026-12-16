@@ -98,7 +98,19 @@ impl std::fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
+/// The largest source [`parse`] reads, in bytes.
+///
+/// A source over this is an error before anything is parsed. The limit keeps a hostile
+/// or generated file from using the memory of the process: the result holds about six
+/// ranges for every block and the parser is synchronous, so a file of nothing but empty
+/// blocks takes about two seconds and 450 MB at this size, as a JavaScript object, and
+/// the cost grows faster than the size beyond it (60 s and 1.4 GB at twice the size). A
+/// real Terraform file is a few tens of kilobytes.
+pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+
 /// Parses one HCL file.
+///
+/// A source over [`MAX_SOURCE_BYTES`] is an error.
 ///
 /// A leading UTF-8 byte order mark is accepted, as Terraform accepts it: it counts
 /// towards `offset` and `byte` but not towards `column`, so the first token is still
@@ -116,9 +128,12 @@ impl std::error::Error for ParseError {}
 ///
 /// Only the native syntax is read, not JSON syntax (`.tf.json`).
 pub fn parse(source: &str) -> Result<Document, ParseError> {
-    if u32::try_from(source.len()).is_err() {
+    if source.len() > MAX_SOURCE_BYTES {
         return Err(ParseError {
-            message: "source larger than 4 GiB".to_owned(),
+            message: format!(
+                "the source is {} bytes, over the limit of {MAX_SOURCE_BYTES} bytes",
+                source.len()
+            ),
             line: 1,
             column: 1,
         });
@@ -241,7 +256,7 @@ fn span_of(
         })
 }
 
-// `parse` refuses sources over u32::MAX bytes, so every offset fits.
+// `parse` refuses sources over MAX_SOURCE_BYTES, so every offset fits.
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }

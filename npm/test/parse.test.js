@@ -89,3 +89,56 @@ test("accepts every string the types promise, the empty one included", () => {
   const b = doc.attributes[1];
   assert.equal(source.slice(b.range.start.offset, b.range.end.offset), "b = 2");
 });
+
+test("refuses a source over MAX_SOURCE_BYTES with a located error before parsing it", () => {
+  const { MAX_SOURCE_BYTES } = require("..");
+  assert.equal(MAX_SOURCE_BYTES, 1024 * 1024);
+  // A comment of exactly the limit is fine.
+  assert.equal(parse(`#${"x".repeat(MAX_SOURCE_BYTES - 2)}\n`).blocks.length, 0);
+  const tooLong = `#${"x".repeat(MAX_SOURCE_BYTES)}\n`;
+  assert.throws(
+    () => parse(tooLong),
+    (err) =>
+      err instanceof Error &&
+      err.line === 1 &&
+      err.column === 1 &&
+      /over the limit of 1048576 bytes/.test(err.reason) &&
+      err.message.startsWith("1:1: "),
+  );
+  // The limit is in bytes: three-byte characters reach it at a third of the length.
+  const wide = `#${"日".repeat(Math.floor(MAX_SOURCE_BYTES / 3) + 1)}\n`;
+  assert.ok(wide.length < MAX_SOURCE_BYTES);
+  assert.throws(
+    () => parse(wide),
+    (err) => err instanceof Error && err.line === 1 && /over the limit/.test(err.reason),
+  );
+  // Still usable afterwards.
+  assert.equal(parse("a = 1\n").attributes.length, 1);
+});
+
+test("turns a WebAssembly trap into an error that says what to do", () => {
+  const glue = require("../dist/arkwarden_hcl_parser.js");
+  const original = glue.parse;
+  glue.parse = () => {
+    throw new WebAssembly.RuntimeError("unreachable");
+  };
+  try {
+    assert.throws(
+      () => parse("a = 1\n"),
+      (err) =>
+        err instanceof Error &&
+        !(err instanceof WebAssembly.RuntimeError) &&
+        /ran out of memory/.test(err.message) &&
+        !/unreachable/.test(err.message) &&
+        err.cause instanceof WebAssembly.RuntimeError,
+    );
+    // An error that is not a trap is passed on as it is.
+    const mine = new Error("1:1: mine");
+    glue.parse = () => {
+      throw mine;
+    };
+    assert.throws(() => parse("a = 1\n"), (err) => err === mine);
+  } finally {
+    glue.parse = original;
+  }
+});
